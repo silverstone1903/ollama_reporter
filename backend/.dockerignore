@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Git
+.git/
+.gitignore
+
+# Docker
+docker-compose.yml
+docker-compose.override.yml
+Dockerfile
+
+# Environment files (injected via env_file)
+.env
+.env.example
+
+# Tests & docs
+tests/
+*.md
+LICENSE
+
+# Frontend (not needed for backend image)
+frontend/
+
+# Misc
+benchmark.py
+benchmark_output.txt
+test_*.py
+ollama/
+pyproject.toml
