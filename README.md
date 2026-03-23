@@ -7,10 +7,10 @@ Agentic data analysis interface that converts natural language questions into SQ
 ### Architecture
 
 ```text
-                ┌────────────────┐   ┌──────────────┐   ┌──────────────┐   ┌───────────────┐   ┌──────────────┐
-                │ Schema Browser │──►│  SQL Generate│──►│ SQL Validate │──►│ SQL Execute   │──►│   Summary    │
-                │ (PostgreSQL)   │   │ (qwen2.5)    │   │ (Validator)  │   │ (PostgreSQL)  │   │    (llama3)  │
-                └────────────────┘   └──────────────┘   └──────────────┘   └───────────────┘   └──────────────┘
+        ┌────────────────┐   ┌──────────────┐   ┌──────────────┐   ┌───────────────┐   ┌──────────────┐
+        │ Schema Browser │──►│  SQL Generate│──►│ SQL Validate │──►│ SQL Execute   │──►│   Summary    │
+        │ (PostgreSQL)   │   │ (qwen2.5)    │   │ (Validator)  │   │ (PostgreSQL)  │   │    (llama3)  │
+        └────────────────┘   └──────────────┘   └──────────────┘   └───────────────┘   └──────────────┘
 ```
 
 ### Prerequisites
@@ -42,7 +42,7 @@ docker compose down -v
 
 This starts 3 services:
 
-- PostgreSQL on port `5432` (auto-creates tables + seeds 300 sample orders)
+- PostgreSQL on port `5432` (auto-creates tables + import data on first run)
 - FastAPI Backend on port `8000` (API docs at `/docs`)
 - Streamlit Frontend on port `8501`
 
