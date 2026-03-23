@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import time
 
 import httpx
 import pandas as pd
 import streamlit as st
+import websockets
 
 API_URL = os.getenv("BACKEND_API_URL", "http://localhost:8000")
 
@@ -57,6 +60,74 @@ def api_post(path: str, payload: dict | None = None, timeout: int = 10) -> dict:
     response = httpx.post(f"{API_URL}{path}", json=payload, timeout=timeout)
     response.raise_for_status()
     return response.json()
+
+
+def ws_url(path: str) -> str:
+    base = API_URL.rstrip("/")
+    if base.startswith("https://"):
+        base = "wss://" + base[len("https://") :]
+    elif base.startswith("http://"):
+        base = "ws://" + base[len("http://") :]
+    return f"{base}{path}"
+
+
+async def stream_query_ws(
+    question: str,
+    status_slot,
+    summary_slot,
+) -> dict:
+    message_data = {
+        "sql": "",
+        "results": [],
+        "row_count": 0,
+        "summary": "",
+        "duration_ms": 0,
+    }
+    ws_endpoint = ws_url("/ws/query")
+
+    async with websockets.connect(ws_endpoint, open_timeout=10, close_timeout=5) as ws:
+        await ws.send(json.dumps({"question": question}))
+        summary_buffer = ""
+
+        while True:
+            raw = await ws.recv()
+            event = json.loads(raw)
+            event_type = event.get("event")
+
+            if event_type == "status":
+                status_slot.info(f"🔄 {event.get('message', 'Working...')}")
+                continue
+
+            if event_type == "sql":
+                message_data["sql"] = event.get("sql", "")
+                continue
+
+            if event_type == "data":
+                message_data["results"] = event.get("results", [])
+                message_data["row_count"] = event.get(
+                    "row_count", len(message_data["results"])
+                )
+                continue
+
+            if event_type == "summary_token":
+                token = event.get("token", "")
+                summary_buffer += token
+                summary_slot.markdown(summary_buffer + "▌")
+                continue
+
+            if event_type == "done":
+                message_data["duration_ms"] = event.get("duration_ms", 0)
+                message_data["summary"] = summary_buffer.strip()
+                summary_slot.markdown(message_data["summary"])
+                status_slot.empty()
+                return message_data
+
+            if event_type == "error":
+                raise RuntimeError(event.get("message", "Unknown WebSocket error"))
+
+
+def run_stream_query_ws(question: str, status_slot, summary_slot) -> dict:
+    return asyncio.run(stream_query_ws(question, status_slot, summary_slot))
 
 
 def get_error_message(error: Exception) -> str:
@@ -315,21 +386,26 @@ def handle_question(question: str) -> None:
         body_slot = st.container()
 
         st.session_state.processing = True
-        status_slot.info("🔄 Processing your question...")
+        status_slot.info("🔄 Connecting to streaming endpoint...")
 
         try:
-            result = api_post("/query", payload={"question": question}, timeout=120)
-            status_slot.empty()
+            stream_summary_slot = body_slot.empty()
+            data = run_stream_query_ws(
+                question,
+                status_slot=status_slot,
+                summary_slot=stream_summary_slot,
+            )
+            stream_summary_slot.empty()
 
             message = {
                 "role": "assistant",
-                "content": result.get("summary", ""),
+                "content": data.get("summary", ""),
                 "data": {
-                    "sql": result.get("generated_sql", ""),
-                    "results": result.get("raw_results", []),
-                    "row_count": result.get("row_count", 0),
-                    "summary": result.get("summary", ""),
-                    "duration_ms": result.get("duration_ms", 0),
+                    "sql": data.get("sql", ""),
+                    "results": data.get("results", []),
+                    "row_count": data.get("row_count", 0),
+                    "summary": data.get("summary", ""),
+                    "duration_ms": data.get("duration_ms", 0),
                 },
             }
 
@@ -338,9 +414,31 @@ def handle_question(question: str) -> None:
             st.session_state.messages.append(message)
 
         except Exception as error:
-            text = get_error_message(error)
-            status_slot.error(f"❌ {text}")
-            append_error_message(text)
+            ws_error = str(error)
+            status_slot.warning(
+                f"⚠️ WebSocket failed ({ws_error}). Falling back to HTTP..."
+            )
+            try:
+                result = api_post("/query", payload={"question": question}, timeout=120)
+                status_slot.empty()
+                message = {
+                    "role": "assistant",
+                    "content": result.get("summary", ""),
+                    "data": {
+                        "sql": result.get("generated_sql", ""),
+                        "results": result.get("raw_results", []),
+                        "row_count": result.get("row_count", 0),
+                        "summary": result.get("summary", ""),
+                        "duration_ms": result.get("duration_ms", 0),
+                    },
+                }
+                with body_slot:
+                    render_assistant_content(message, "dl_current")
+                st.session_state.messages.append(message)
+            except Exception as http_error:
+                text = get_error_message(http_error)
+                status_slot.error(f"❌ {text}")
+                append_error_message(text)
         finally:
             st.session_state.processing = False
 
